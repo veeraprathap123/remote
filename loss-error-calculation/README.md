@@ -125,3 +125,104 @@ print(mae, mse, rmse, huber)
 **Answers:** 1. Numerical. 2. Binary cross-entropy. 3. 25 kg and 625 kg². 4. Large residuals can dominate training; business costs may differ. 5. No. 6. Huber. 7. No; identify how errors should be treated, then validate. 8. [10,10].
 
 > Key takeaway: Pick the loss according to the prediction type, error cost, data quality, and validation results.
+
+## 10. Decision tree — choosing a loss function
+
+![Loss selection decision tree and formula sheet](loss-decision-tree.svg)
+
+```mermaid
+flowchart TD
+ A["What are you predicting?"] --> B["Numerical quantity (regression)"]
+ A --> C["Category (classification)"]
+ B --> D{"How should prediction errors be penalized?"}
+ D -->|"Large errors deserve much greater cost"| E["MSE"]
+ D -->|"Each additional unit has equal cost"| F["MAE"]
+ D -->|"Quadratic for small errors; linear for large"| G["Huber loss"]
+ D -->|"Overprediction and underprediction have different costs"| Q["Quantile loss"]
+ B -.->|"Report squared-error-sensitive results in original units"| H["RMSE (evaluation)"]
+ C --> I{"What type of labels?"}
+ I -->|"Two classes"| J["Binary cross-entropy"]
+ I -->|"One of many classes"| K["Categorical cross-entropy"]
+ I -->|"Multiple labels may be true"| L["Binary cross-entropy per label"]
+ K -.->|"Labels are integer IDs"| M["Sparse categorical cross-entropy"]
+ K -.->|"Labels are one-hot vectors"| N["Categorical cross-entropy"]
+ E --> V["Train and compare on validation data"]
+ F --> V
+ G --> V
+ Q --> V
+ J --> V
+ K --> V
+ L --> V
+```
+
+**Rule:** This is a starting point, not a rigid rule. Check data quality, business costs, the model's output, and validation performance before selecting the final loss.
+
+## 11. Formula reference — loss names and equations
+
+### Symbols
+
+- $y_i$: actual value (or true class label).
+- $\hat y_i$: predicted numerical value.
+- $e_i=y_i-\hat y_i$: signed residual.
+- $n$: number of observations.
+- $p_i$: predicted probability of the positive class.
+- $p_{ic}$: predicted probability of class $c$ for observation $i$.
+- $y_{ic}$: one-hot label (1 for the true class, 0 otherwise).
+- $C$: number of classes; $\delta>0$: Huber threshold.
+
+### Regression
+
+| Full name (abbreviation) | Formula | When to use |
+|---|---|---|
+| Mean Squared Error (MSE) | $\frac{1}{n}\sum_{i=1}^{n}e_i^2$ | Large mistakes deserve disproportionately high cost |
+| Mean Absolute Error (MAE) | $\frac{1}{n}\sum_{i=1}^{n}\lvert e_i\rvert$ | Linear cost; lower sensitivity to unusually large residuals |
+| Root Mean Squared Error (RMSE) | $\sqrt{\frac{1}{n}\sum_{i=1}^{n}e_i^2}$ | Common evaluation metric; original units |
+| Huber Loss | $\frac{1}{n}\sum_{i=1}^{n}h_\delta(e_i)$ | Quadratic near zero; linear for large residuals |
+| Mean Absolute Percentage Error (MAPE) | $\frac{100}{n}\sum_{i=1}^{n}\left\lvert\frac{e_i}{y_i}\right\rvert$ | Relative percentage errors; actuals must be nonzero, avoid near-zero actuals |
+| Mean Squared Logarithmic Error (MSLE) | $\frac{1}{n}\sum_{i=1}^{n}[\ln(1+y_i)-\ln(1+\hat y_i)]^2$ | Nonnegative values spanning different scales |
+| Quantile (Pinball) Loss | $\frac{1}{n}\sum_{i=1}^{n}\max(\tau e_i,(\tau-1)e_i)$ | Asymmetric under/overprediction costs; $0<\tau<1$ |
+
+Huber per observation:
+
+$$
+h_\delta(e)=
+\begin{cases}
+\frac{1}{2}e^2,& |e|\le\delta\\
+\delta(|e|-\frac{1}{2}\delta),& |e|>\delta
+\end{cases}
+$$
+
+### Classification
+
+| Full name | Formula | When to use |
+|---|---|---|
+| Binary Cross-Entropy (BCE) | $-\frac1n\sum_{i=1}^n[y_i\ln p_i+(1-y_i)\ln(1-p_i)]$ | Binary classification; also per label for multilabel |
+| Categorical Cross-Entropy (CCE) | $-\frac1n\sum_{i=1}^n\sum_{c=1}^C y_{ic}\ln p_{ic}$ | Mutually exclusive classes with one-hot labels |
+| Sparse Categorical Cross-Entropy | $-\frac1n\sum_{i=1}^n\ln p_{i,y_i}$ | Same objective as CCE, with integer class IDs |
+| Hinge Loss | $\frac1n\sum_{i=1}^n\max(0,1-y_i s_i)$ | Margin classification, e.g. SVM; $y_i\in\{-1,+1\}$, $s_i$ is a score |
+| Focal Loss (binary, unweighted) | $-\frac1n\sum_{i=1}^n(1-p_{t,i})^\gamma\ln p_{t,i}$ | Focus on hard examples; $p_{t,i}$ is probability of the true label, $\gamma\ge0$ |
+
+Use numerically stable logits-based cross-entropy implementations in production rather than taking logarithms of rounded probabilities.
+
+### Embedding learning
+
+| Full name | Formula (one pair/triplet) | When to use |
+|---|---|---|
+| Contrastive Loss (distance-based variant) | $t d^2+(1-t)\max(0,m-d)^2$ | Pull similar pairs together; push dissimilar pairs apart. $t=1$ for similar, $d$ is embedding distance, $m>0$ is margin |
+| Triplet Loss | $\max(0,d(a,p)-d(a,q)+m)$ | Anchor $a$, positive $p$, negative $q$; encourage closer positive embeddings |
+
+### Quick worked example
+
+Actual values = [10,20,30]; predictions = [8,17,25]; errors = [2,3,5].
+
+| Loss | Calculation | Result |
+|---|---|---:|
+| MSE | (4 + 9 + 25) / 3 | 12.67 |
+| MAE | (2 + 3 + 5) / 3 | 3.33 |
+| RMSE | square root of 12.6667 | 3.56 |
+| Huber ($\delta=1$) | (1.5 + 2.5 + 4.5) / 3 | 2.83 |
+| MAPE | (20% + 15% + 16.67%) / 3 | 17.22% |
+
+For classification: true class = Policy Status. Predicted probabilities = [0.8, 0.15, 0.05]. Categorical cross-entropy = −ln(0.8) ≈ 0.2231.
+
+> Remember: choose based on how errors should be treated, not whether large errors already exist. Use the same evaluation metrics for all candidate models.
